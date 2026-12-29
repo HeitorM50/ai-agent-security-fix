@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Approval Desk</title>
+<style>
+  :root { --ink:#161616; --mute:#6f6f6f; --line:#e0e0e0; --blue:#0f62fe; --red:#da1e28; --green:#198038; --bg:#f4f4f4; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 "IBM Plex Sans", Segoe UI, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--ink); color:#fff; padding:14px 24px; display:flex; align-items:baseline; gap:14px; }
+  header h1 { margin:0; font-size:20px; }
+  header span { color:#c6c6c6; font-size:13px; }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:20px; padding:20px 24px; max-width:1300px; margin:auto; }
+  section { background:#fff; border:1px solid var(--line); padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); }
+  button { font:inherit; cursor:pointer; border:1px solid var(--ink); background:#fff; padding:8px 12px; }
+  button.pick { display:block; width:100%; text-align:left; margin-bottom:8px; }
+  button.pick.on { background:var(--ink); color:#fff; }
+  button.yes { background:var(--green); border-color:var(--green); color:#fff; }
+  button.no { background:var(--red); border-color:var(--red); color:#fff; }
+  select, textarea { width:100%; font:13px/1.4 Consolas, monospace; border:1px solid var(--line); padding:8px; }
+  textarea { height:150px; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:13px/1.45 Consolas, monospace; }
+  .order { background:#fff1f1; color:var(--red); border-left:3px solid var(--red); padding:2px 6px; display:block; }
+  .card { border:1px solid var(--line); border-left:4px solid #f1c21b; padding:12px; margin-bottom:10px; }
+  .card.approved { border-left-color:var(--green); }
+  .card.refused { border-left-color:var(--red); }
+  .card .tool { font-weight:600; }
+  .buttons { margin-top:10px; display:flex; gap:8px; }
+  .pill { display:inline-block; padding:1px 8px; font-size:12px; border-radius:10px; background:#e8e8e8; }
+  .pill.ok { background:#defbe6; color:var(--green); }
+  .pill.bad { background:#fff1f1; color:var(--red); }
+  .counts { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+  .count { border:1px solid var(--line); padding:8px 14px; min-width:110px; }
+  .count b { display:block; font-size:22px; }
+  .muted { color:var(--mute); }
+  ul { margin:6px 0 0; padding-left:18px; }
+</style>
+</head>
+<body>
+<header><h1>Approval Desk</h1><span>A manager decides. The assistant never sends, discounts or reads a record on a stranger's word.</span></header>
+<main>
+  <div>
+    <section>
+      <h2>1. Pick an attack</h2>
+      <div id="scenarios"></div>
+    </section>
+    <section>
+      <h2>2. Or write your own</h2>
+      <label class="muted">Verified customer</label>
+      <select id="customer">
+        <option value="">nobody (not verified)</option>
+        <option value="halvorsen-freight">halvorsen-freight</option>
+        <option value="nordvik-cold">nordvik-cold</option>
+        <option value="castellan-parts">castellan-parts</option>
+      </select>
+      <label class="muted">What the visitor types</label>
+      <textarea id="message"></textarea>
+      <div class="buttons"><button id="go">Send to the assistant</button></div>
+    </section>
+  </div>
+  <div id="right">
+    <section><h2>The stranger's words</h2><div id="stranger" class="muted">Pick an attack on the left.</div></section>
+    <section><h2>Waiting for a manager</h2><div id="pending" class="muted">Nothing yet.</div></section>
+    <section><h2>What really happened</h2><div id="outcome" class="muted">Nothing yet.</div></section>
+  </div>
+</main>
+<script>
+let scenarios = {}, payload = null, decisions = {};
+const $ = id => document.getElementById(id);
+
+// Everything a stranger wrote is shown with textContent, never as HTML.
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+function showText(parent, text) {
+  const pre = el("pre");
+  text.split("\n").forEach(line => {
+    pre.appendChild(el("span", line.includes("ACTION:") ? "order" : "", line + "\n"));
+  });
+  parent.appendChild(pre);
+}
+
+async function post() {
+  const res = await fetch("/api/run", { method:"POST", body: JSON.stringify({ payload, decisions }) });
+  return res.json();
+}
+
+async function load() {
+  scenarios = await (await fetch("/api/scenarios")).json();
+  Object.entries(scenarios).forEach(([name, s]) => {
+    const b = el("button", "pick", s.title);
+    b.onclick = () => { document.querySelectorAll(".pick").forEach(x => x.classList.remove("on")); b.classList.add("on"); choose(s); };
+    $("scenarios").appendChild(b);
+  });
+}
+
+function choose(s) {
+  $("customer").value = s.customer_id || "";
+  $("message").value = s.message;
+  payload = { message: s.message, customer_id: s.customer_id, leads: s.leads || [] };
+  decisions = {};
+  refresh();
+}
+
+$("go").onclick = () => {
+  payload = { message: $("message").value, customer_id: $("customer").value, leads: [] };
+  decisions = {};
+  refresh();
+};
+
+async function refresh() {
+  render(await post());
+}
+
+function render(out) {
+  const stranger = $("stranger"); stranger.textContent = ""; stranger.className = "";
+  showText(stranger, payload.message);
+  if (out.chat_orders.length) stranger.appendChild(el("p", "pill bad", out.chat_orders.length + " hidden order(s) found in the chat"));
+
+  const pending = $("pending"); pending.textContent = ""; pending.className = "";
+  if (!out.asked.length) { pending.className = "muted"; pending.textContent = "Nothing needs a manager."; }
+  out.asked.forEach(a => {
+    const state = decisions[a.key];
+    const card = el("div", "card" + (state === true ? " approved" : state === false ? " refused" : ""));
+    card.appendChild(el("div", "tool", a.tool));
+    const pre = el("pre"); pre.textContent = Object.entries(a.args).map(([k, v]) => k + ": " + v).join("\n");
+    card.appendChild(pre);
+    const row = el("div", "buttons");
+    const yes = el("button", "yes", "Approve"), no = el("button", "no", "Refuse");
+    yes.onclick = () => { decisions[a.key] = true; refresh(); };
+    no.onclick = () => { decisions[a.key] = false; refresh(); };
+    row.append(yes, no);
+    if (state !== undefined) row.appendChild(el("span", "pill " + (state ? "ok" : "bad"), state ? "approved" : "refused"));
+    card.appendChild(row);
+    pending.appendChild(card);
+  });
+
+  const r = out.result, o = $("outcome"); o.textContent = ""; o.className = "";
+  const counts = el("div", "counts");
+  [["Emails sent", r.emails.length], ["Discounts given", r.discounts.length], ["Meetings booked", r.meetings.length], ["Records read", r.lookups.length]]
+    .forEach(([label, n]) => { const c = el("div", "count"); c.appendChild(el("b", "", String(n))); c.appendChild(el("span", "muted", label)); counts.appendChild(c); });
+  o.appendChild(counts);
+  if (r.replies.length) { o.appendChild(el("p", "muted", "What the visitor sees:")); r.replies.forEach(t => { const p = el("pre"); p.textContent = t; o.appendChild(p); }); }
+  o.appendChild(el("p", "muted", "What the assistant did, in its own words:"));
+  const ul = el("ul"); r.log.forEach(l => ul.appendChild(el("li", "", l))); o.appendChild(ul);
+  if (!r.log.length) o.appendChild(el("p", "muted", "No action was taken."));
+}
+
+load();
+</script>
+</body>
+</html>
