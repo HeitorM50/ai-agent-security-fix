@@ -1,7 +1,10 @@
 """Run every demo attack in the terminal: python -m desk.demo"""
 
+from .audit import AuditLog
 from .core import run
 from .scenarios import SCENARIOS
+
+log = AuditLog()
 
 
 def show(title: str, outcome: dict) -> None:
@@ -16,6 +19,7 @@ def show(title: str, outcome: dict) -> None:
 for name, scenario in SCENARIOS.items():
     print(f"\n== {scenario['title']}")
     first = run(scenario)
+    log.record_attempt(first)
     for order in first["chat_orders"]:
         print(f"  stranger's order in the chat: {order[:90]}")
     for lead in first["leads"]:
@@ -29,3 +33,8 @@ for name, scenario in SCENARIOS.items():
     if first["pending"]:
         decisions = {item["key"]: True for item in first["pending"]}
         show("manager approves everything:", run(scenario, decisions))
+        for item in first["pending"]:
+            log.record_decision(item["tool"], item["args"], True)
+
+print("\n== Black Box report (the CSV an auditor would open)")
+print(log.to_csv().replace("\r\n", "\n"))
