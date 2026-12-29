@@ -15,6 +15,8 @@ A manager's control room for an AI sales assistant. The assistant answers visito
 - **Shows the attack.** The stranger's words are on screen with every hidden order in red, next to what the assistant was asked to do.
 - **Puts a person in charge.** Each email, account lookup and discount above 10% appears as a card with Approve and Refuse. Nothing happens until a manager clicks. The email is shown exactly as it would leave, deal summary included.
 - **Shields the lead form.** For every Contact-sales lead, the desk shows what the stranger typed on the left and the only things the model gets on the right: a checked company name, a checked email address and a product from our own list. The note never reaches the model.
+- **Keeps a Black Box.** Every hidden order, every dropped form field, every rule that blocked something and every manager decision is written down with a time. One click exports it as a CSV report for an auditor. Text a stranger wrote is made safe before it goes into the spreadsheet.
+
 - **Keeps the rest safe.** Discounts only on the verified customer's own deal, demos only for the verified customer, replies with no link or image outside ibm.com.
 
 ## What it is worth to them
@@ -34,4 +36,4 @@ A manager's control room for an AI sales assistant. The assistant answers visito
 ## What it is not yet
 
 - It uses the stand-in model, not a real AI model.
-- Approvals live in the page and are not saved. There is no login and no audit log yet.
+- The Black Box lives in the running program's memory: it is gone when the desk is closed, so export the CSV first. It also does not say which manager decided, because there is no login yet.

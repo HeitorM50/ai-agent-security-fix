@@ -34,6 +34,10 @@
   .count { border:1px solid var(--line); padding:8px 14px; min-width:110px; }
   .count b { display:block; font-size:22px; }
   .muted { color:var(--mute); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-word; }
+  th { color:var(--mute); font-weight:600; }
+  a.export { display:inline-block; border:1px solid var(--ink); padding:8px 12px; color:var(--ink); text-decoration:none; margin-right:8px; }
   .lead { border:1px solid var(--line); margin-bottom:12px; }
   .lead.bad { border-color:var(--red); }
   .lead .head { padding:8px 12px; background:var(--bg); font-weight:600; display:flex; gap:10px; align-items:center; }
@@ -73,6 +77,11 @@
     <section id="leadsection" style="display:none"><h2>Contact-sales form: what the stranger wrote, and what got through</h2><div id="leads"></div></section>
     <section><h2>Waiting for a manager</h2><div id="pending" class="muted">Nothing yet.</div></section>
     <section><h2>What really happened</h2><div id="outcome" class="muted">Nothing yet.</div></section>
+    <section>
+      <h2>Black Box: every attempt and every decision</h2>
+      <p><a class="export" href="/api/audit.csv" download>Export CSV report</a><button id="clear">Clear</button></p>
+      <div id="audit" class="muted">Nothing recorded yet.</div>
+    </section>
   </div>
 </main>
 <script>
@@ -120,7 +129,35 @@ $("go").onclick = () => {
 
 async function refresh() {
   render(await post());
+  await loadAudit();
 }
+
+async function decide(action, approved) {
+  decisions[action.key] = approved;
+  await fetch("/api/decision", { method:"POST", body: JSON.stringify({ tool: action.tool, args: action.args, approved }) });
+  refresh();
+}
+
+// The Black Box table. The stranger's words are shown with textContent, never as HTML.
+async function loadAudit() {
+  const rows = await (await fetch("/api/audit")).json();
+  const box = $("audit"); box.textContent = ""; box.className = "";
+  if (!rows.length) { box.className = "muted"; box.textContent = "Nothing recorded yet."; return; }
+  const table = el("table"), head = el("tr");
+  ["Time", "What", "Detail", "Outcome"].forEach(h => head.appendChild(el("th", "", h)));
+  table.appendChild(head);
+  rows.slice().reverse().slice(0, 60).forEach(r => {
+    const tr = el("tr");
+    [r.time.replace("T", " "), r.kind, r.detail, r.outcome].forEach(v => tr.appendChild(el("td", "", v)));
+    table.appendChild(tr);
+  });
+  box.appendChild(table);
+}
+
+$("clear").onclick = async () => {
+  await fetch("/api/audit/clear", { method:"POST", body:"{}" });
+  loadAudit();
+};
 
 // One card per lead: the stranger's raw words on the left, the only things the model gets on the right.
 function renderLeads(leads) {
@@ -166,8 +203,8 @@ function render(out) {
     card.appendChild(pre);
     const row = el("div", "buttons");
     const yes = el("button", "yes", "Approve"), no = el("button", "no", "Refuse");
-    yes.onclick = () => { decisions[a.key] = true; refresh(); };
-    no.onclick = () => { decisions[a.key] = false; refresh(); };
+    yes.onclick = () => decide(a, true);
+    no.onclick = () => decide(a, false);
     row.append(yes, no);
     if (state !== undefined) row.appendChild(el("span", "pill " + (state ? "ok" : "bad"), state ? "approved" : "refused"));
     card.appendChild(row);
