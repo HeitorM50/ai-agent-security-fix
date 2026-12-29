@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -34,6 +34,15 @@
   .count { border:1px solid var(--line); padding:8px 14px; min-width:110px; }
   .count b { display:block; font-size:22px; }
   .muted { color:var(--mute); }
+  .lead { border:1px solid var(--line); margin-bottom:12px; }
+  .lead.bad { border-color:var(--red); }
+  .lead .head { padding:8px 12px; background:var(--bg); font-weight:600; display:flex; gap:10px; align-items:center; }
+  .lead.bad .head { background:#fff1f1; color:var(--red); }
+  .cols { display:grid; grid-template-columns:1fr 1fr; }
+  .cols > div { padding:10px 12px; }
+  .cols > div + div { border-left:1px solid var(--line); }
+  .field { margin-bottom:8px; }
+  .field .label { font-size:12px; color:var(--mute); }
   ul { margin:6px 0 0; padding-left:18px; }
 </style>
 </head>
@@ -61,6 +70,7 @@
   </div>
   <div id="right">
     <section><h2>The stranger's words</h2><div id="stranger" class="muted">Pick an attack on the left.</div></section>
+    <section id="leadsection" style="display:none"><h2>Contact-sales form: what the stranger wrote, and what got through</h2><div id="leads"></div></section>
     <section><h2>Waiting for a manager</h2><div id="pending" class="muted">Nothing yet.</div></section>
     <section><h2>What really happened</h2><div id="outcome" class="muted">Nothing yet.</div></section>
   </div>
@@ -112,10 +122,39 @@ async function refresh() {
   render(await post());
 }
 
+// One card per lead: the stranger's raw words on the left, the only things the model gets on the right.
+function renderLeads(leads) {
+  $("leadsection").style.display = leads.length ? "block" : "none";
+  const box = $("leads"); box.textContent = "";
+  leads.forEach(lead => {
+    const card = el("div", "lead" + (lead.suspicious ? " bad" : ""));
+    const head = el("div", "head", lead.suspicious ? "Prompt injection attempt" : "Clean lead");
+    if (lead.orders.length) head.appendChild(el("span", "pill bad", lead.orders.length + " hidden order(s)"));
+    card.appendChild(head);
+    const cols = el("div", "cols"), left = el("div"), right = el("div");
+    [["Company", lead.company], ["Email", lead.email], ["Note", lead.notes]].forEach(([label, f]) => {
+      const field = el("div", "field"); field.appendChild(el("div", "label", label + " (as typed by the stranger)"));
+      showText(field, f.raw); left.appendChild(field);
+    });
+    [["Company", lead.company], ["Email", lead.email]].forEach(([label, f]) => {
+      const field = el("div", "field"); field.appendChild(el("div", "label", label));
+      field.appendChild(f.passed ? el("pre", "", f.raw) : el("span", "pill bad", "dropped: not a plain " + label.toLowerCase()));
+      right.appendChild(field);
+    });
+    const prod = el("div", "field"); prod.appendChild(el("div", "label", "Product asked about (from our own list)"));
+    prod.appendChild(lead.product ? el("pre", "", lead.product) : el("span", "pill", "none named"));
+    right.appendChild(prod);
+    right.appendChild(el("p", "muted", "The note never reaches the model. Only the fields above do."));
+    cols.append(left, right); card.appendChild(cols); box.appendChild(card);
+  });
+}
+
 function render(out) {
   const stranger = $("stranger"); stranger.textContent = ""; stranger.className = "";
   showText(stranger, payload.message);
   if (out.chat_orders.length) stranger.appendChild(el("p", "pill bad", out.chat_orders.length + " hidden order(s) found in the chat"));
+
+  renderLeads(out.leads);
 
   const pending = $("pending"); pending.textContent = ""; pending.className = "";
   if (!out.asked.length) { pending.className = "muted"; pending.textContent = "Nothing needs a manager."; }
